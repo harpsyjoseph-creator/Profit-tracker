@@ -1,4 +1,5 @@
-<!DOCTYPE html>
+
+ <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -105,6 +106,11 @@
       background: #e2e8f0;
       color: #1e293b;
     }
+    .clear-inputs-btn {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
     .apply-btn {
       margin-top: 10px;
       width: 100%;
@@ -133,10 +139,15 @@
       background: #f8fafc;
       border: 1px solid #e2e8f0;
     }
+    .breakdown-line {
+      font-size: 0.92rem;
+      margin-top: 4px;
+      color: #334155;
+    }
     .profit {
       font-size: 1.25rem;
       font-weight: bold;
-      margin-top: 6px;
+      margin-top: 8px;
     }
     .summary-box {
       background: #ecfdf5;
@@ -144,12 +155,12 @@
       padding: 12px;
       border-radius: 8px;
       margin-bottom: 12px;
-      font-size: 0.95rem;
+      font-size: 0.93rem;
     }
     .summary-total {
       font-size: 1.15rem;
       font-weight: bold;
-      margin-top: 4px;
+      margin-top: 6px;
     }
     .history-header {
       display: flex;
@@ -228,17 +239,23 @@
     <label for="stockCost">Stock / Goods Cost (<span class="curr-label">ZMW</span>)</label>
     <input id="stockCost" type="number" inputmode="decimal" placeholder="0.00" />
 
-    <label for="expenses">Daily Expenses (<span class="curr-label">ZMW</span>)</label>
+    <label for="expenses">Daily Expenses — Transport, etc. (<span class="curr-label">ZMW</span>)</label>
     <input id="expenses" type="number" inputmode="decimal" placeholder="0.00" />
 
     <div class="row">
       <button class="calc-btn" onclick="calculateProfit()">Calculate</button>
       <button class="save-btn" onclick="saveEntry()">Save Day</button>
+    </div>
+
+    <div class="row">
       <button class="sample-btn" onclick="loadSample()">Sample</button>
+      <button class="clear-inputs-btn" onclick="clearInputs()">Clear Inputs</button>
     </div>
 
     <div class="result">
-      <div>Total Costs: <strong id="totalCosts">ZMW 0.00</strong></div>
+      <div class="breakdown-line">Stock Cost: <strong id="dayStockCost">ZMW 0.00</strong></div>
+      <div class="breakdown-line">Daily Expenses: <strong id="dayExpenses">ZMW 0.00</strong></div>
+      <div class="breakdown-line">Total Costs: <strong id="totalCosts">ZMW 0.00</strong></div>
       <div class="profit" id="netProfit">Net Profit: ZMW 0.00</div>
       <div id="marginText">Margin: 0.0%</div>
       <button class="wa-btn" onclick="shareCurrentDay()">Share Day on WhatsApp</button>
@@ -252,7 +269,8 @@
     </div>
 
     <div class="summary-box">
-      <div>Saved Days: <strong id="entryCount">0</strong> | Total Sales: <strong id="runningSales">ZMW 0.00</strong></div>
+      <div>Saved Days: <strong id="entryCount">0</strong> | Gross Sales: <strong id="runningSales">ZMW 0.00</strong></div>
+      <div class="breakdown-line">Stock Cost: <strong id="runningStock">ZMW 0.00</strong> | Daily Expenses: <strong id="runningExpenses">ZMW 0.00</strong></div>
       <div class="summary-total" id="runningProfit">Running Net Profit: ZMW 0.00</div>
       <button class="wa-outline-btn" onclick="shareRunningTotal()">Share Total Summary on WhatsApp</button>
     </div>
@@ -331,13 +349,24 @@
     function calculateProfit() {
       const data = getValues();
 
+      document.getElementById("dayStockCost").textContent = formatMoney(data.stockCost);
+      document.getElementById("dayExpenses").textContent = formatMoney(data.expenses);
       document.getElementById("totalCosts").textContent = formatMoney(data.totalCosts);
+
       const profitEl = document.getElementById("netProfit");
       profitEl.textContent = "Net Profit: " + formatMoney(data.netProfit);
       profitEl.style.color = data.netProfit >= 0 ? "#15803d" : "#b91c1c";
       document.getElementById("marginText").textContent = "Margin: " + data.margin + "%";
 
       return data;
+    }
+
+    function clearInputs() {
+      document.getElementById("dayLabel").value = "";
+      document.getElementById("sales").value = "";
+      document.getElementById("stockCost").value = "";
+      document.getElementById("expenses").value = "";
+      calculateProfit();
     }
 
     function sendToWhatsApp(messageText) {
@@ -364,7 +393,7 @@
         `*${shop} — Daily Summary (${title})*`,
         `• Gross Sales: ${formatMoney(data.sales)}`,
         `• Stock Cost: ${formatMoney(data.stockCost)}`,
-        `• Expenses: ${formatMoney(data.expenses)}`,
+        `• Daily Expenses: ${formatMoney(data.expenses)}`,
         `• Total Costs: ${formatMoney(data.totalCosts)}`,
         `• *Net Profit: ${formatMoney(data.netProfit)}* (${data.margin}%)`
       ].join("\n");
@@ -372,19 +401,44 @@
       sendToWhatsApp(message);
     }
 
+    function normalizeEntry(item) {
+      const stockCost = typeof item.stockCost === "number" ? item.stockCost : 0;
+      const expenses = typeof item.expenses === "number"
+        ? item.expenses
+        : Math.max(0, (item.totalCosts || 0) - stockCost);
+      const totalCosts = stockCost + expenses;
+      const netProfit = typeof item.netProfit === "number"
+        ? item.netProfit
+        : (item.sales || 0) - totalCosts;
+
+      return {
+        id: item.id,
+        label: item.label,
+        sales: item.sales || 0,
+        stockCost,
+        expenses,
+        totalCosts,
+        netProfit
+      };
+    }
+
     function shareRunningTotal() {
-      const entries = loadEntries();
+      const entries = loadEntries().map(normalizeEntry);
       if (entries.length === 0) {
         alert("Save at least one day first to share a running total.");
         return;
       }
 
       let totalSales = 0;
+      let totalStock = 0;
+      let totalExpenses = 0;
       let totalCosts = 0;
       let totalProfit = 0;
 
       entries.forEach(item => {
         totalSales += item.sales;
+        totalStock += item.stockCost;
+        totalExpenses += item.expenses;
         totalCosts += item.totalCosts;
         totalProfit += item.netProfit;
       });
@@ -392,7 +446,9 @@
       const shop = loadSettings().shopName;
       const message = [
         `*${shop} — Cumulative Summary (${entries.length} Days)*`,
-        `• Total Gross Sales: ${formatMoney(totalSales)}`,
+        `• Gross Sales: ${formatMoney(totalSales)}`,
+        `• Stock Cost: ${formatMoney(totalStock)}`,
+        `• Daily Expenses: ${formatMoney(totalExpenses)}`,
         `• Total Costs: ${formatMoney(totalCosts)}`,
         `• *Running Net Profit: ${formatMoney(totalProfit)}*`
       ].join("\n");
@@ -424,6 +480,8 @@
         id: Date.now(),
         label: data.labelInput || getTodayLabel(),
         sales: data.sales,
+        stockCost: data.stockCost,
+        expenses: data.expenses,
         totalCosts: data.totalCosts,
         netProfit: data.netProfit
       });
@@ -448,19 +506,25 @@
     }
 
     function renderHistory() {
-      const entries = loadEntries();
+      const entries = loadEntries().map(normalizeEntry);
       const listEl = document.getElementById("historyList");
 
       let totalSales = 0;
+      let totalStock = 0;
+      let totalExpenses = 0;
       let totalProfit = 0;
 
       entries.forEach(item => {
         totalSales += item.sales;
+        totalStock += item.stockCost;
+        totalExpenses += item.expenses;
         totalProfit += item.netProfit;
       });
 
       document.getElementById("entryCount").textContent = entries.length;
       document.getElementById("runningSales").textContent = formatMoney(totalSales);
+      document.getElementById("runningStock").textContent = formatMoney(totalStock);
+      document.getElementById("runningExpenses").textContent = formatMoney(totalExpenses);
 
       const runningProfitEl = document.getElementById("runningProfit");
       runningProfitEl.textContent = "Running Net Profit: " + formatMoney(totalProfit);
@@ -477,7 +541,7 @@
           <div class="entry">
             <div>
               <strong>${escapeHtml(item.label)}</strong>
-              <div class="entry-meta">Sales: ${formatMoney(item.sales)} | Costs: ${formatMoney(item.totalCosts)}</div>
+              <div class="entry-meta">Sales: ${formatMoney(item.sales)} | Stock: ${formatMoney(item.stockCost)} | Exp: ${formatMoney(item.expenses)}</div>
             </div>
             <div style="display:flex; align-items:center;">
               <strong style="color:${color};">${formatMoney(item.netProfit)}</strong>
@@ -511,3 +575,4 @@
   </script>
 </body>
 </html>
+       
